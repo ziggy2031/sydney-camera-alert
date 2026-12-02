@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sydney Camera Alert</title>
+<meta name="theme-color" content="#121212">
+<meta name="description" content="Warns you within 400 m of Sydney red light and speed cameras.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<style>
+  :root {
+    --bg: #121212; --panel: rgba(24,24,26,.94); --fg: #f2f2f2; --muted: #a9adb3; --line: #34363a;
+    --fixed: #ff5a4e; --red: #c77dff; --mobile: #ffb02e; --ok: #3ecf6e; --alert: #d0021b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+
+  #status { position: absolute; z-index: 3; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 12px);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; }
+  #status .label { font-size: 13px; color: var(--muted); }
+  #nearest { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #speed { grid-row: span 2; text-align: right; font-variant-numeric: tabular-nums; }
+  #speed b { font-size: 30px; display: block; line-height: 1; }
+  #speed span { font-size: 12px; color: var(--muted); }
+  #gps { font-size: 12px; color: var(--muted); grid-column: 1 / -1; }
+  #gps.good::before { content: "● "; color: var(--ok); }
+  #gps.bad::before { content: "● "; color: var(--mobile); }
+
+  #bar { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 12px);
+    display: flex; gap: 8px; }
+  #bar button { flex: 1; min-height: 52px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--fg); font: 600 15px system-ui, sans-serif; }
+  #bar button.on { border-color: var(--ok); }
+
+  #alert { position: fixed; inset: 0; z-index: 10; background: var(--alert); display: none;
+    flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px;
+    animation: pulse 1s ease-in-out infinite alternate; }
+  #alert.show { display: flex; }
+  #alert .kind { font-size: clamp(28px, 8vw, 56px); font-weight: 800; letter-spacing: .02em; }
+  #alert .dist { font-size: clamp(64px, 22vw, 160px); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; margin: 12px 0; }
+  #alert .where { font-size: clamp(16px, 4.5vw, 26px); max-width: 30ch; }
+  #alert .sz { margin-top: 10px; font-size: 18px; font-weight: 700; background: #fff; color: var(--alert); padding: 4px 12px; border-radius: 999px; display: none; }
+  @keyframes pulse { from { background: #b0001a; } to { background: #ff1f2f; } }
+  @media (prefers-reduced-motion: reduce) { #alert { animation: none; } }
+
+  #start { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column;
+    justify-content: center; padding: 24px; gap: 14px; max-width: 520px; margin: 0 auto; }
+  #start h1 { margin: 0; font-size: 26px; }
+  #start p { margin: 0; color: var(--muted); font-size: 15px; }
+  #start .go { min-height: 60px; border-radius: 14px; border: 0; background: var(--ok); color: #06210f; font: 700 20px system-ui, sans-serif; }
+  #start .note { font-size: 13px; }
+
+  #settings { position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; }
+  #settings.show { display: flex; }
+  #settings .sheet { background: #1c1c1e; width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); }
+  #settings h2 { margin: 0 0 10px; font-size: 18px; }
+  #settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  #settings input[type=checkbox] { width: 24px; height: 24px; }
+  #settings select { font: inherit; background: #2a2a2d; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  #settings .row { display: flex; gap: 8px; margin-top: 14px; }
+  #settings .row button { flex: 1; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: #2a2a2d; color: var(--fg); font: 600 15px system-ui, sans-serif; }
+  #settings .small { font-size: 12px; color: var(--muted); margin-top: 12px; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 72px); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="status">
+  <div class="label">Nearest camera</div>
+  <div id="speed"><b id="kmh">–</b><span>km/h</span></div>
+  <div id="nearest">Waiting for GPS…</div>
+  <div id="gps" class="bad">GPS not started</div>
+</div>
+
+<div id="bar">
+  <button id="follow" class="on">Following</button>
+  <button id="mute">Sound on</button>
+  <button id="openSettings">Settings</button>
+</div>
+
+<div id="alert" role="alert" aria-live="assertive">
+  <div class="kind" id="aKind">SPEED CAMERA</div>
+  <div class="dist" id="aDist">400 m</div>
+  <div class="where" id="aWhere"></div>
+  <div class="sz" id="aSz">SCHOOL ZONE</div>
+</div>
+
+<div id="settings">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <label>Warning distance
+      <select id="radius"><option>200</option><option>300</option><option selected>400</option><option>500</option><option>700</option></select>
+    </label>
+    <label><span><span class="key" style="background:var(--fixed)"></span>Fixed speed cameras</span><input type="checkbox" id="tF" checked></label>
+    <label><span><span class="key" style="background:var(--red)"></span>Red light speed cameras</span><input type="checkbox" id="tR" checked></label>
+    <label><span><span class="key" style="background:var(--mobile)"></span>Mobile camera sites (approximate)</span><input type="checkbox" id="tM"></label>
+    <label>Spoken warning<input type="checkbox" id="voice" checked></label>
+    <label>Vibrate<input type="checkbox" id="vibe" checked></label>
+    <div class="row"><button id="test">Test alert</button><button id="closeSettings">Done</button></div>
+    <p class="small">Camera data: Transport for NSW open data (fixed and red light speed Nov 2021, mobile Jan 2022, CC BY 4.0). Newer cameras may be missing. Map © OpenStreetMap contributors, Protomaps. Always obey the speed limit; this app is only a reminder.</p>
+  </div>
+</div>
+
+<div id="start">
+  <h1>Sydney Camera Alert</h1>
+  <p>Turns the screen red, beeps and speaks when you're within 400 m of a red light or fixed speed camera.</p>
+  <p>Mount your phone and leave this app open on screen while you drive. It keeps the screen awake. Android stops web apps from using location when the screen is off.</p>
+  <button class="go" id="go">Start driving mode</button>
+  <p class="note" id="startNote">Your browser will ask for location access. Allow it.</p>
+</div>
+
+<script src="lib/maplibre-gl.js"></script>
+<script src="lib/pmtiles.js"></script>
+<script src="lib/basemaps.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
