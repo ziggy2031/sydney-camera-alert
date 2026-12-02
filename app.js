@@ -170,7 +170,12 @@ async function initMap() {
     getKey() { return 'sydney'; }
     async getBytes(offset, length) { return { data: this.buf.slice(offset, offset + length) }; }
   }
-  const buf = await (await fetch('map/sydney.pmtiles')).arrayBuffer();
+  // The map is split into two parts to stay under Cloudflare's 25 MB per-file limit.
+  const parts = await Promise.all(['map/sydney.pmtiles.part0', 'map/sydney.pmtiles.part1']
+    .map(async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer())));
+  const joined = new Uint8Array(parts[0].length + parts[1].length);
+  joined.set(parts[0], 0); joined.set(parts[1], parts[0].length);
+  const buf = joined.buffer;
   const protocol = new pmtiles.Protocol();
   protocol.add(new pmtiles.PMTiles(new MemSource(buf)));
   maplibregl.addProtocol('pmtiles', protocol.tile);

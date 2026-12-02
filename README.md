@@ -24,4 +24,4 @@ This app is a reminder only. Always drive to the speed limit.
 
 ## Files
 
-`index.html` and `app.js` hold the app, `sw.js` handles offline caching, `data/cameras.json` holds the camera list, and `map/sydney.pmtiles` holds the OpenStreetMap street map. `lib/` holds MapLibre GL JS, PMTiles and the Protomaps basemap styles. `glyphs/` holds the Noto Sans map label font.
+`index.html` and `app.js` hold the app, `sw.js` handles offline caching, `data/cameras.json` holds the camera list, and `map/sydney.pmtiles.part0` and `.part1` hold the OpenStreetMap street map, split in two to stay under Cloudflare's 25 MB file limit. `lib/` holds MapLibre GL JS, PMTiles and the Protomaps basemap styles. `glyphs/` holds the Noto Sans map label font.
