@@ -144,24 +144,50 @@ function evaluate(fix) {
 }
 
 // ---------- GPS ----------
-let watchId = null;
-function startGps() {
-  if (!('geolocation' in navigator)) { $('gps').textContent = 'This browser has no location support'; return; }
-  watchId = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+let watchId = null, gotFix = false, lowWatchId = null;
+function gpsMsg(text, good) {
+  $('gps').className = good ? 'good' : 'bad';
+  $('gps').textContent = text;
 }
-function onFix(p) {
+function startGps() {
+  if (!window.isSecureContext) { gpsMsg('Location needs an https:// address'); $('nearest').textContent = 'Location blocked: page is not secure'; return; }
+  if (!('geolocation' in navigator)) { gpsMsg('This browser has no location support'); return; }
+  gpsMsg('Asking for location… allow it if Chrome asks');
+  $('nearest').textContent = 'Waiting for GPS…';
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then((st) => {
+      const show = () => { if (st.state === 'denied') showDenied(); };
+      show(); st.onchange = () => { show(); if (st.state === 'granted') restartGps(); };
+    }).catch(() => { });
+  }
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  if (lowWatchId !== null) navigator.geolocation.clearWatch(lowWatchId);
+  // Precise GPS for alerts, plus a quicker rough fix (wifi/cell) so the app starts even if satellite GPS is slow.
+  watchId = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+  lowWatchId = navigator.geolocation.watchPosition((p) => { if (!gotFix || p.coords.accuracy < (lastFix ? lastFix.acc : Infinity)) onFix(p, true); },
+    () => { }, { enableHighAccuracy: false, maximumAge: 10000, timeout: 30000 });
+  setTimeout(() => { if (!gotFix) gpsMsg('Still no location after 20 s. Tap here to retry, and check location is on.'); }, 20000);
+}
+function restartGps() { gotFix = false; startGps(); }
+function showDenied() {
+  gpsMsg('Location blocked for this site. Tap the lock icon in the address bar, then Permissions, then Location: Allow.');
+  $('nearest').textContent = 'Location permission needed';
+}
+function onFix(p, rough) {
   const c = p.coords;
+  if (!rough && lowWatchId !== null && c.accuracy <= 100) { navigator.geolocation.clearWatch(lowWatchId); lowWatchId = null; }
+  gotFix = true;
   lastFix = { lat: c.latitude, lon: c.longitude, speed: c.speed, heading: c.heading, acc: c.accuracy, time: p.timestamp };
-  $('gps').className = c.accuracy <= 50 ? 'good' : 'bad';
-  $('gps').textContent = 'GPS ±' + Math.round(c.accuracy) + ' m';
+  gpsMsg('GPS ±' + Math.round(c.accuracy) + ' m' + (c.accuracy > 100 ? ' (rough, waiting for satellites)' : ''), c.accuracy <= 50);
   $('kmh').textContent = c.speed != null && !isNaN(c.speed) ? Math.round(c.speed * 3.6) : '–';
   updateMe();
   evaluate(lastFix);
 }
 function onGpsError(e) {
-  $('gps').className = 'bad';
-  $('gps').textContent = e.code === 1 ? 'Location permission denied. Allow it in your browser settings.' : 'Searching for GPS…';
+  if (e.code === 1) { showDenied(); return; }
+  if (!gotFix) gpsMsg(e.code === 3 ? 'GPS is slow to respond… still trying. Tap here to retry.' : 'Location unavailable (' + (e.message || 'no signal') + '). Tap here to retry.');
 }
+$('gps').addEventListener('click', () => { if (started) restartGps(); });
 
 // ---------- map ----------
 async function initMap() {
